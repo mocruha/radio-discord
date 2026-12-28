@@ -1,0 +1,30 @@
+[
+  {
+    "name": "Antena 1",
+    "url": "https://antenaone.crossradio.com.br/stream/1;"
+  },
+  {
+    "name": "Alpha FM",
+    "url": "https://playerservices.streamtheworld.com/api/livestream-redirect/RADIO_ALPHAFM_ADP.aac"
+  },
+  {
+    "name": "Nova Brasil FM",
+    "url": "https://playerservices.streamtheworld.com/api/livestream-redirect/NOVABRASIL_SPAAC.aac"
+  },
+  {
+    "name": "Kiss FM",
+    "url": "https://playerservices.streamtheworld.com/api/livestream-redirect/RADIO_KISSFM_ADP.aac"
+  },
+  {
+    "name": "89 FM A Rádio Rock",
+    "url": "https://playerservices.streamtheworld.com/api/livestream-redirect/RADIO_89FM_ADP.aac"
+  },
+  {
+    "name": "CBN São Paulo",
+    "url": "https://playerservices.streamtheworld.com/api/livestream-redirect/CBN_SPAAC.aac"
+  },
+  {
+    "name": "BandNews FM",
+    "url": "https://playerservices.streamtheworld.com/api/livestream-redirect/BANDNEWSFM_SPAAC.m3u8"
+  }
+]
