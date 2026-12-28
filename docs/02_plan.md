@@ -52,15 +52,15 @@ Derivado de [01_spec.md](01_spec.md). Uma fase por passada via `agent-run-plan -
 
 ## Fase 4 — Containerização e deploy Podman rootless
 
-- [ ] F4-01 — Criar `Containerfile` multi-stage (`node:24-trixie-slim`, fallback `bookworm-slim`, `ffmpeg` no runtime, usuário não-root, somente `dist/` e deps de produção) e `.containerignore`.
+- [x] F4-01 — Criar `Containerfile` multi-stage (`node:24-trixie-slim`, fallback `bookworm-slim`, `ffmpeg` no runtime, usuário não-root, somente `dist/` e deps de produção) e `.containerignore`.
   - Arquivos: `Containerfile, .containerignore`
   - Verificação: `test -f Containerfile && grep -q ffmpeg Containerfile && grep -q '^USER ' Containerfile`
   - Aceite: imagem sem segredos, sem porta exposta e rodando sem root.
-- [ ] F4-02 — Criar Quadlet (`deploy/radio-bot.container`), script de deploy em conexão SSH única (`scripts/deploy.sh` parametrizado por `DEPLOY_HOST`) e atualizar `README.md` com instruções de configuração e deploy.
+- [x] F4-02 — Criar Quadlet (`deploy/radio-bot.container`), script de deploy em conexão SSH única (`scripts/deploy.sh` parametrizado por `DEPLOY_HOST`) e atualizar `README.md` com instruções de configuração e deploy.
   - Arquivos: `deploy/radio-bot.container, scripts/deploy.sh, README.md`
   - Verificação: `bash -n scripts/deploy.sh && grep -q 'ReadOnly=true' deploy/radio-bot.container && grep -q 'DropCapability=ALL' deploy/radio-bot.container`
   - Aceite: Quadlet atende à seção 8 da spec (`ReadOnly=true`, `DropCapability=ALL`, `NoNewPrivileges=true`, `--memory=256m`, volume `/data`, `EnvironmentFile`, sem portas); `scripts/deploy.sh` exige `DEPLOY_HOST` sem host hardcoded.
-- [ ] F4-G1 — Gate: `npm run check && npm run build && bash -n scripts/deploy.sh`
+- [x] F4-G1 — Gate: `npm run check && npm run build && bash -n scripts/deploy.sh`
 
 ## Bloqueios
 
