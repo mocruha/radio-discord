@@ -4,23 +4,23 @@ Derivado de [01_spec.md](01_spec.md). Uma fase por passada via `agent-run-plan -
 
 ## Fase 1 — Núcleo ponta a ponta
 
-- [ ] F1-01 — Inicializar projeto Node 24 + TypeScript strict, Biome, Vitest, scripts (`build`, `start`, `check`, `deploy-commands`), `.env.example` e loader de config (`src/config.ts`) com validação de variáveis obrigatórias e checagem de `ffmpeg` no startup.
+- [x] F1-01 — Inicializar projeto Node 24 + TypeScript strict, Biome, Vitest, scripts (`build`, `start`, `check`, `deploy-commands`), `.env.example` e loader de config (`src/config.ts`) com validação de variáveis obrigatórias e checagem de `ffmpeg` no startup.
   - Arquivos: `package.json, tsconfig.json, biome.json, .env.example, src/config.ts, tests/config.test.ts`
   - Verificação: `npm run check`
   - Aceite: `tsc --noEmit`, `biome check .` e testes de `src/config.ts` (obrigatórias `DISCORD_TOKEN`/`GUILD_ID`/`DJ_ROLE_ID` e defaults `DB_PATH`, `IDLE_TIMEOUT_S=90`, `LOG_LEVEL=info`) verdes.
-- [ ] F1-02 — Implementar repositório SQLite (`node:sqlite`) de rádios e `seed-radios.json` com ~6 rádios brasileiras de stream público verificadas (HTTP 200 + content-type de áudio/playlist ou `ffprobe`).
+- [x] F1-02 — Implementar repositório SQLite (`node:sqlite`) de rádios e `seed-radios.json` com ~6 rádios brasileiras de stream público verificadas (HTTP 200 + content-type de áudio/playlist ou `ffprobe`).
   - Arquivos: `src/db/radios.ts, seed-radios.json, tests/radios.test.ts`
   - Verificação: `npx vitest run tests/radios.test.ts`
   - Aceite: tabela `radios` com `name UNIQUE COLLATE NOCASE`, seed somente quando vazia, CRUD e busca por prefixo (máx. 25) testados em banco temporário.
-- [ ] F1-03 — Implementar pipeline de transcodificação `ffmpeg` para Ogg/Opus (`-protocol_whitelist` restrito e término garantido do processo filho) e sessão de voz única por servidor (`@discordjs/voice` + `@snazzah/davey`) com entrada, troca de rádio/canal e parada limpa.
+- [x] F1-03 — Implementar pipeline de transcodificação `ffmpeg` para Ogg/Opus (`-protocol_whitelist` restrito e término garantido do processo filho) e sessão de voz única por servidor (`@discordjs/voice` + `@snazzah/davey`) com entrada, troca de rádio/canal e parada limpa.
   - Arquivos: `src/player/ffmpeg.ts, src/player/session.ts, tests/session.test.ts`
   - Verificação: `npx vitest run tests/session.test.ts`
   - Aceite: `ffmpeg` anterior é sempre encerrado ao trocar rádio, parar ou desconectar (nunca dois simultâneos); dois `/play` seguidos fazem o último vencer; `Disconnected` segue janela de 5 s para `Signalling`/`Connecting`.
-- [ ] F1-04 — Implementar cliente Discord (`Guilds`, `GuildVoiceStates`), registro de comandos na guild, guarda de cargo DJ e comandos `/play` (`radio` com autocomplete ou `url`) e `/stop` em pt-BR.
+- [x] F1-04 — Implementar cliente Discord (`Guilds`, `GuildVoiceStates`), registro de comandos na guild, guarda de cargo DJ e comandos `/play` (`radio` com autocomplete ou `url`) e `/stop` em pt-BR.
   - Arquivos: `src/discord/auth.ts, src/discord/register.ts, src/discord/commands.ts, src/index.ts, tests/auth.test.ts`
   - Verificação: `npm run check && npm run build`
   - Aceite: não-DJ recebe erro efêmero; `/play` exige exatamente uma opção, usa `deferReply`, valida canal de voz e permissões `Connect`/`Speak`; `/stop` limpa sessão e status; `dist/index.js` gerado.
-- [ ] F1-G1 — Gate: `npm run check && npm run build`
+- [x] F1-G1 — Gate: `npm run check && npm run build`
 
 ## Fase 2 — Segurança de URL, playlists, metadados ICY e demais comandos
 
