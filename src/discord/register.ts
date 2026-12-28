@@ -21,7 +21,42 @@ export function buildCommands() {
     .setName("stop")
     .setDescription("Para a reprodução e sai do canal de voz (requer cargo DJ)");
 
-  return [play.toJSON(), stop.toJSON()];
+  const radios = new SlashCommandBuilder()
+    .setName("radios")
+    .setDescription("Lista as rádios cadastradas no servidor");
+
+  const nowplaying = new SlashCommandBuilder()
+    .setName("nowplaying")
+    .setDescription("Mostra a rádio e a música tocando agora");
+
+  const radio = new SlashCommandBuilder()
+    .setName("radio")
+    .setDescription("Gerencia a lista de rádios do servidor (requer cargo DJ)")
+    .addSubcommand((sub) =>
+      sub
+        .setName("add")
+        .setDescription("Adiciona uma nova rádio à lista")
+        .addStringOption((opt) =>
+          opt.setName("nome").setDescription("Nome da rádio").setRequired(true),
+        )
+        .addStringOption((opt) =>
+          opt.setName("url").setDescription("URL do stream (http/https)").setRequired(true),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName("remove")
+        .setDescription("Remove uma rádio da lista")
+        .addStringOption((opt) =>
+          opt
+            .setName("nome")
+            .setDescription("Nome da rádio cadastrada")
+            .setAutocomplete(true)
+            .setRequired(true),
+        ),
+    );
+
+  return [play.toJSON(), stop.toJSON(), radios.toJSON(), nowplaying.toJSON(), radio.toJSON()];
 }
 
 export async function registerGuildCommands(

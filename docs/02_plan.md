@@ -24,19 +24,19 @@ Derivado de [01_spec.md](01_spec.md). Uma fase por passada via `agent-run-plan -
 
 ## Fase 2 — Segurança de URL, playlists, metadados ICY e demais comandos
 
-- [ ] F2-01 — Implementar validador anti-SSRF (`src/stream/url-validator.ts`): apenas `http`/`https`, resolução DNS recusando IPs privados/loopback/link-local/CGNAT (IPv4 e IPv6), timeout 10 s, content-type permitido e até 3 redirects revalidados a cada salto.
+- [x] F2-01 — Implementar validador anti-SSRF (`src/stream/url-validator.ts`): apenas `http`/`https`, resolução DNS recusando IPs privados/loopback/link-local/CGNAT (IPv4 e IPv6), timeout 10 s, content-type permitido e até 3 redirects revalidados a cada salto.
   - Arquivos: `src/stream/url-validator.ts, tests/url-validator.test.ts`
   - Verificação: `npx vitest run tests/url-validator.test.ts`
   - Aceite: bloqueia esquemas inválidos, IPs privados/loopback/link-local/CGNAT (v4/v6), excesso de redirects e content-types não permitidos; aceita `audio/*`, `application/ogg`, `mpegurl` e playlists `.pls`/`.m3u`.
-- [ ] F2-02 — Implementar resolvedor de playlists `.pls`/`.m3u` e parser ICY (`Transform` puro), integrando Icecast/Shoutcast (`Icy-MetaData: 1` → `stdin` do `ffmpeg` com `pipe`) e HLS (URL direta ao `ffmpeg` com `http,https,tcp,tls,crypto,hls`).
+- [x] F2-02 — Implementar resolvedor de playlists `.pls`/`.m3u` e parser ICY (`Transform` puro), integrando Icecast/Shoutcast (`Icy-MetaData: 1` → `stdin` do `ffmpeg` com `pipe`) e HLS (URL direta ao `ffmpeg` com `http,https,tcp,tls,crypto,hls`).
   - Arquivos: `src/stream/playlist.ts, src/stream/icy.ts, src/player/stream.ts, src/player/session.ts, tests/playlist.test.ts, tests/icy.test.ts`
   - Verificação: `npx vitest run tests/playlist.test.ts tests/icy.test.ts`
   - Aceite: parser ICY trata `metaint`, metadado partido entre chunks e bloco vazio sem alterar bytes de áudio; `.pls`/`.m3u` extraem primeira URL `http(s)` revalidada; HLS vai direto ao `ffmpeg`.
-- [ ] F2-03 — Implementar comandos `/radios`, `/nowplaying`, `/radio add` e `/radio remove` (DJ + validação anti-SSRF + autocomplete) e notificador de faixa (status "Ouvindo <rádio>" + aviso no chat com antispam de 20 s e filtro de título vazio/repetido).
+- [x] F2-03 — Implementar comandos `/radios`, `/nowplaying`, `/radio add` e `/radio remove` (DJ + validação anti-SSRF + autocomplete) e notificador de faixa (status "Ouvindo <rádio>" + aviso no chat com antispam de 20 s e filtro de título vazio/repetido).
   - Arquivos: `src/discord/commands.ts, src/player/metadata-notifier.ts, tests/metadata-notifier.test.ts`
   - Verificação: `npm run check`
   - Aceite: `/radios` e `/nowplaying` abertos a todos; `/radio add|remove` só DJ com recusa de duplicata e URL bloqueada; antispam de 20 s coberto com timers falsos.
-- [ ] F2-G1 — Gate: `npm run check && npm run build`
+- [x] F2-G1 — Gate: `npm run check && npm run build`
 
 ## Fase 3 — Resiliência operacional
 

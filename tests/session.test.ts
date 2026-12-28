@@ -97,6 +97,7 @@ describe("RadioSession", () => {
 
     const session = new RadioSession({
       logger: noopLogger(),
+      openStream: async (url) => ({ kind: "hls", url }),
       joinChannel: () => {
         const c = new FakeVoiceConnection();
         conns.push(c);
@@ -140,15 +141,21 @@ describe("RadioSession", () => {
 
   it("faz o último /play vencer quando dois ocorrem em sequência rápida", async () => {
     let resolveFirstReady!: () => void;
+    let markFirstReadyStarted!: () => void;
+    const firstReadyStarted = new Promise<void>((r) => {
+      markFirstReadyStarted = r;
+    });
     let call = 0;
     const procs: FakeFfmpegProcess[] = [];
 
     const session = new RadioSession({
       logger: noopLogger(),
+      openStream: async (url) => ({ kind: "hls", url }),
       joinChannel: () => new FakeVoiceConnection() as unknown as VoiceConnection,
       waitForReady: async () => {
         call += 1;
         if (call === 1) {
+          markFirstReadyStarted();
           await new Promise<void>((r) => {
             resolveFirstReady = r;
           });
@@ -170,6 +177,7 @@ describe("RadioSession", () => {
       voice: dummyVoice("c1"),
       textChannelId: "t1",
     });
+    await firstReadyStarted;
     const p2 = session.play({
       name: "Rádio 2",
       url: "https://example.com/2.m3u8",
@@ -195,6 +203,7 @@ describe("RadioSession", () => {
 
     const session = new RadioSession({
       logger: noopLogger(),
+      openStream: async (url) => ({ kind: "hls", url }),
       joinChannel: () => {
         conn = new FakeVoiceConnection();
         return conn as unknown as VoiceConnection;

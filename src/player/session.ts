@@ -14,6 +14,8 @@ import {
 } from "@discordjs/voice";
 import type { Logger } from "../config.js";
 import { type FfmpegProcess, killFfmpeg, spawnFfmpeg } from "./ffmpeg.js";
+import { MetadataNotifier } from "./metadata-notifier.js";
+import { type OpenedRadioStream, openRadioStream } from "./stream.js";
 
 export interface VoiceTarget {
   guildId: string;
@@ -34,9 +36,15 @@ export interface RadioSessionDeps {
   waitForReconnect: (connection: VoiceConnection, timeoutMs: number) => Promise<unknown>;
   createPlayer: () => AudioPlayer;
   createResource: (stdout: Readable) => ReturnType<typeof createAudioResource>;
+  openStream: (
+    url: string,
+    onTitle: (title: string) => void,
+    signal: AbortSignal,
+  ) => Promise<OpenedRadioStream>;
   spawnFfmpeg: typeof spawnFfmpeg;
   killFfmpeg: typeof killFfmpeg;
   onStatusChange?: (status: { radioName: string; title: string | null } | null) => void;
+  onNotice?: (textChannelId: string, message: string) => void;
   logger: Logger;
 }
 
@@ -46,6 +54,7 @@ const DEFAULT_DISCONNECT_GRACE_MS = 5_000;
 function createDefaultDeps(
   logger: Logger,
   onStatusChange?: RadioSessionDeps["onStatusChange"],
+  onNotice?: RadioSessionDeps["onNotice"],
 ): RadioSessionDeps {
   return {
     joinChannel: (target) =>
@@ -67,30 +76,44 @@ function createDefaultDeps(
         behaviors: { noSubscriber: NoSubscriberBehavior.Pause },
       }),
     createResource: (stdout) => createAudioResource(stdout, { inputType: StreamType.OggOpus }),
+    openStream: (url, onTitle, signal) => openRadioStream(url, onTitle, signal),
     spawnFfmpeg,
     killFfmpeg,
     onStatusChange,
+    onNotice,
     logger,
   };
 }
 
 export class RadioSession {
   private readonly deps: RadioSessionDeps;
+  private readonly notifier: MetadataNotifier;
   private connection: VoiceConnection | null = null;
   private player: AudioPlayer | null = null;
   private ffmpegProc: FfmpegProcess | null = null;
+  private activeAbort: (() => void) | null = null;
   private currentChannelId: string | null = null;
-  private currentRadioName: string | null = null;
-  private currentTitle: string | null = null;
   private noticeChannelId: string | null = null;
   private playToken = 0;
 
   constructor(deps: Partial<RadioSessionDeps> & { logger: Logger }) {
-    this.deps = { ...createDefaultDeps(deps.logger, deps.onStatusChange), ...deps };
+    this.deps = {
+      ...createDefaultDeps(deps.logger, deps.onStatusChange, deps.onNotice),
+      ...deps,
+    };
+    this.notifier = new MetadataNotifier({
+      onPresence: (radioName, title) => {
+        this.deps.onStatusChange?.({ radioName, title });
+      },
+      onNotice: (radioName, title) => {
+        if (!this.noticeChannelId) return;
+        this.deps.onNotice?.(this.noticeChannelId, `Agora em **${radioName}**: ${title}`);
+      },
+    });
   }
 
   get active(): boolean {
-    return this.currentRadioName !== null;
+    return this.notifier.radioName !== null;
   }
 
   get channelId(): string | null {
@@ -102,36 +125,70 @@ export class RadioSession {
   }
 
   get radioName(): string | null {
-    return this.currentRadioName;
+    return this.notifier.radioName;
   }
 
   get title(): string | null {
-    return this.currentTitle;
+    return this.notifier.title;
   }
 
   async play(req: PlayRequest): Promise<boolean> {
     const token = ++this.playToken;
     this.stopAudioProcess();
 
-    const connection = await this.ensureConnection(req.voice, token);
-    if (token !== this.playToken) return false;
+    const controller = new AbortController();
+    let streamAbort: (() => void) | null = null;
+    this.activeAbort = () => {
+      controller.abort();
+      streamAbort?.();
+    };
+
+    const opened = await this.deps.openStream(
+      req.url,
+      (title) => {
+        if (token !== this.playToken) return;
+        this.notifier.handleTitle(title);
+      },
+      controller.signal,
+    );
+
+    if (token !== this.playToken) {
+      if (opened.kind === "pipe") opened.abort();
+      return false;
+    }
+
+    if (opened.kind === "pipe") {
+      streamAbort = opened.abort;
+    }
+
+    let connection: VoiceConnection;
+    try {
+      connection = await this.ensureConnection(req.voice, token);
+    } catch (err) {
+      if (opened.kind === "pipe") opened.abort();
+      if (token === this.playToken) this.activeAbort = null;
+      throw err;
+    }
+
+    if (token !== this.playToken) {
+      if (opened.kind === "pipe") opened.abort();
+      return false;
+    }
 
     const player = this.ensurePlayer(connection);
-
-    const isHls = /\.m3u8(\?|$)/i.test(req.url);
-    const source = isHls ? { kind: "hls" as const, url: req.url } : { kind: "pipe" as const };
-    let abortPipe: (() => void) | undefined;
+    const source =
+      opened.kind === "hls" ? { kind: "hls" as const, url: opened.url } : { kind: "pipe" as const };
 
     const proc = this.deps.spawnFfmpeg(source);
     if (token !== this.playToken) {
+      if (opened.kind === "pipe") opened.abort();
       this.deps.killFfmpeg(proc);
       return false;
     }
 
     this.ffmpegProc = proc;
-    this.currentRadioName = req.name;
-    this.currentTitle = null;
     this.noticeChannelId = req.textChannelId;
+    this.notifier.setRadio(req.name);
 
     proc.once("error", (err) => {
       if (this.ffmpegProc !== proc) return;
@@ -145,17 +202,17 @@ export class RadioSession {
       });
     }
 
-    if (source.kind === "pipe" && proc.stdin) {
-      const controller = new AbortController();
-      abortPipe = () => controller.abort();
-      this.pipeHttpToFfmpeg(req.url, proc, controller.signal).catch((err: unknown) => {
-        if (controller.signal.aborted || this.ffmpegProc !== proc) return;
-        const msg = err instanceof Error ? err.message : String(err);
-        this.deps.logger.warn(`Erro ao alimentar stream (${req.name}): ${msg}`);
+    if (opened.kind === "pipe" && proc.stdin) {
+      opened.audioStream.on("error", () => {
+        if (!controller.signal.aborted && this.ffmpegProc === proc) {
+          proc.stdin?.destroy();
+        }
       });
+      proc.stdin.on("error", () => {
+        // ffmpeg closed stdin before upstream ended
+      });
+      opened.audioStream.pipe(proc.stdin);
     }
-
-    this.activeAbort = abortPipe ?? null;
 
     if (!proc.stdout) {
       this.stopAudioProcess();
@@ -164,33 +221,8 @@ export class RadioSession {
 
     const resource = this.deps.createResource(proc.stdout);
     player.play(resource);
-    this.deps.onStatusChange?.({ radioName: req.name, title: null });
     this.deps.logger.info(`Tocando "${req.name}" no canal ${req.voice.channelId}`);
     return true;
-  }
-
-  private activeAbort: (() => void) | null = null;
-
-  private async pipeHttpToFfmpeg(
-    url: string,
-    proc: FfmpegProcess,
-    signal: AbortSignal,
-  ): Promise<void> {
-    const res = await fetch(url, {
-      headers: { "User-Agent": "radio-discord/1.0" },
-      signal,
-    });
-    if (!res.ok || !res.body) {
-      throw new Error(`HTTP ${res.status} ao abrir ${url}`);
-    }
-    const { Readable } = await import("node:stream");
-    const nodeStream = Readable.fromWeb(res.body as import("node:stream/web").ReadableStream);
-    nodeStream.on("error", () => {
-      if (!signal.aborted) proc.stdin?.destroy();
-    });
-    if (proc.stdin) {
-      nodeStream.pipe(proc.stdin);
-    }
   }
 
   private async ensureConnection(target: VoiceTarget, token: number): Promise<VoiceConnection> {
@@ -282,9 +314,8 @@ export class RadioSession {
       this.player.stop(true);
     }
     this.destroyConnection();
-    this.currentRadioName = null;
-    this.currentTitle = null;
     this.noticeChannelId = null;
+    this.notifier.clear();
     this.deps.onStatusChange?.(null);
   }
 }

@@ -28,6 +28,15 @@ function main(): void {
     intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates],
   });
 
+  const sendNotice = (textChannelId: string, message: string) => {
+    const channel = client.channels.cache.get(textChannelId);
+    if (!channel?.isSendable()) return;
+    channel.send(message).catch((err: unknown) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      logger.warn(`Falha ao enviar aviso no canal ${textChannelId}: ${msg}`);
+    });
+  };
+
   const session = new RadioSession({
     logger,
     onStatusChange: (status) => {
@@ -41,6 +50,7 @@ function main(): void {
         activities: [{ name: text, type: ActivityType.Listening }],
       });
     },
+    onNotice: sendNotice,
   });
 
   client.once(Events.ClientReady, async (readyClient) => {
