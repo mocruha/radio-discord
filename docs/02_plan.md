@@ -40,15 +40,15 @@ Derivado de [01_spec.md](01_spec.md). Uma fase por passada via `agent-run-plan -
 
 ## Fase 3 — Resiliência operacional
 
-- [ ] F3-01 — Implementar saída por ociosidade em `voiceStateUpdate` (`IDLE_TIMEOUT_S` com 0 ouvintes humanos, cancela se alguém entrar, avisa ao sair) e limpeza de sessão em expulsão manual do bot.
+- [x] F3-01 — Implementar saída por ociosidade em `voiceStateUpdate` (`IDLE_TIMEOUT_S` com 0 ouvintes humanos, cancela se alguém entrar, avisa ao sair) e limpeza de sessão em expulsão manual do bot.
   - Arquivos: `src/player/idle-timer.ts, src/player/session.ts, src/index.ts, tests/idle-timer.test.ts`
   - Verificação: `npx vitest run tests/idle-timer.test.ts`
   - Aceite: testes com timers falsos comprovam disparo após `IDLE_TIMEOUT_S`, cancelamento com retorno de humano, bots ignorados na contagem e encerramento limpo se desconectado manualmente.
-- [ ] F3-02 — Implementar reconexão automática do stream com backoff (`2s, 5s, 10s, 20s, 30s`, 5 tentativas) em queda/erro do stream ou `ffmpeg`; ao esgotar, avisar `<rádio> caiu`, sair do canal e limpar status.
+- [x] F3-02 — Implementar reconexão automática do stream com backoff (`2s, 5s, 10s, 20s, 30s`, 5 tentativas) em queda/erro do stream ou `ffmpeg`; ao esgotar, avisar `<rádio> caiu`, sair do canal e limpar status.
   - Arquivos: `src/player/reconnect.ts, src/player/session.ts, tests/reconnect.test.ts`
   - Verificação: `npm run check`
   - Aceite: testes com timers falsos validam os 5 intervalos, reset após estabilização, cancelamento em `/stop` ou troca de rádio e encerramento limpo após a 5ª falha.
-- [ ] F3-G1 — Gate: `npm run check && npm run build`
+- [x] F3-G1 — Gate: `npm run check && npm run build`
 
 ## Fase 4 — Containerização e deploy Podman rootless
 

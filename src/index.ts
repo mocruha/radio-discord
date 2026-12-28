@@ -39,6 +39,7 @@ function main(): void {
 
   const session = new RadioSession({
     logger,
+    idleTimeoutMs: config.idleTimeoutS * 1_000,
     onStatusChange: (status) => {
       if (!client.user) return;
       if (!status) {
@@ -62,6 +63,24 @@ function main(): void {
       const msg = err instanceof Error ? err.message : String(err);
       logger.error(`Erro ao registrar comandos: ${msg}`);
     }
+  });
+
+  client.on(Events.VoiceStateUpdate, (oldState, newState) => {
+    if (oldState.guild.id !== config.guildId) return;
+
+    if (client.user && oldState.id === client.user.id && !newState.channelId) {
+      session.handleManualDisconnect();
+      return;
+    }
+
+    const botChannelId = session.channelId;
+    if (!botChannelId) return;
+    if (oldState.channelId !== botChannelId && newState.channelId !== botChannelId) return;
+
+    const channel = oldState.guild.channels.cache.get(botChannelId);
+    if (!channel?.isVoiceBased()) return;
+    const humanCount = channel.members.filter((m) => !m.user.bot).size;
+    session.updateHumanCount(humanCount);
   });
 
   client.on(Events.InteractionCreate, (interaction) => {

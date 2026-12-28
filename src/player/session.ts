@@ -14,7 +14,9 @@ import {
 } from "@discordjs/voice";
 import type { Logger } from "../config.js";
 import { type FfmpegProcess, killFfmpeg, spawnFfmpeg } from "./ffmpeg.js";
+import { IdleTimer } from "./idle-timer.js";
 import { MetadataNotifier } from "./metadata-notifier.js";
+import { RECONNECT_DELAYS_MS, ReconnectScheduler } from "./reconnect.js";
 import { type OpenedRadioStream, openRadioStream } from "./stream.js";
 
 export interface VoiceTarget {
@@ -43,6 +45,9 @@ export interface RadioSessionDeps {
   ) => Promise<OpenedRadioStream>;
   spawnFfmpeg: typeof spawnFfmpeg;
   killFfmpeg: typeof killFfmpeg;
+  idleTimeoutMs: number;
+  reconnectDelaysMs: readonly number[];
+  stabilizeAfterMs: number;
   onStatusChange?: (status: { radioName: string; title: string | null } | null) => void;
   onNotice?: (textChannelId: string, message: string) => void;
   logger: Logger;
@@ -50,6 +55,8 @@ export interface RadioSessionDeps {
 
 const DEFAULT_READY_TIMEOUT_MS = 15_000;
 const DEFAULT_DISCONNECT_GRACE_MS = 5_000;
+const DEFAULT_IDLE_TIMEOUT_MS = 90_000;
+const DEFAULT_STABILIZE_AFTER_MS = 15_000;
 
 function createDefaultDeps(
   logger: Logger,
@@ -79,6 +86,9 @@ function createDefaultDeps(
     openStream: (url, onTitle, signal) => openRadioStream(url, onTitle, signal),
     spawnFfmpeg,
     killFfmpeg,
+    idleTimeoutMs: DEFAULT_IDLE_TIMEOUT_MS,
+    reconnectDelaysMs: RECONNECT_DELAYS_MS,
+    stabilizeAfterMs: DEFAULT_STABILIZE_AFTER_MS,
     onStatusChange,
     onNotice,
     logger,
@@ -88,6 +98,9 @@ function createDefaultDeps(
 export class RadioSession {
   private readonly deps: RadioSessionDeps;
   private readonly notifier: MetadataNotifier;
+  private readonly idleTimer: IdleTimer;
+  private readonly reconnect: ReconnectScheduler;
+  private stabilizeTimer: NodeJS.Timeout | null = null;
   private connection: VoiceConnection | null = null;
   private player: AudioPlayer | null = null;
   private ffmpegProc: FfmpegProcess | null = null;
@@ -110,6 +123,16 @@ export class RadioSession {
         this.deps.onNotice?.(this.noticeChannelId, `Agora em **${radioName}**: ${title}`);
       },
     });
+    this.idleTimer = new IdleTimer(this.deps.idleTimeoutMs, () => {
+      if (!this.active && !this.currentChannelId) return;
+      const channelId = this.noticeChannelId;
+      this.deps.logger.info("Canal vazio pelo tempo limite; encerrando sessão.");
+      this.stop();
+      if (channelId) {
+        this.deps.onNotice?.(channelId, "Saí do canal de voz por inatividade (sem ouvintes).");
+      }
+    });
+    this.reconnect = new ReconnectScheduler(this.deps.reconnectDelaysMs);
   }
 
   get active(): boolean {
@@ -132,10 +155,32 @@ export class RadioSession {
     return this.notifier.title;
   }
 
+  updateHumanCount(count: number): void {
+    if (!this.active && !this.currentChannelId) return;
+    this.idleTimer.updateHumanCount(count);
+  }
+
+  handleManualDisconnect(): void {
+    if (!this.active && !this.currentChannelId) return;
+    this.deps.logger.info("Bot desconectado manualmente do canal de voz; encerrando sessão.");
+    this.stop();
+  }
+
   async play(req: PlayRequest): Promise<boolean> {
     const token = ++this.playToken;
+    this.clearStabilizeTimer();
+    this.reconnect.cancel();
     this.stopAudioProcess();
 
+    const started = await this.startPipeline(req, token, true);
+    return started;
+  }
+
+  private async startPipeline(
+    req: PlayRequest,
+    token: number,
+    isInitial: boolean,
+  ): Promise<boolean> {
     const controller = new AbortController();
     let streamAbort: (() => void) | null = null;
     this.activeAbort = () => {
@@ -163,7 +208,9 @@ export class RadioSession {
 
     let connection: VoiceConnection;
     try {
-      connection = await this.ensureConnection(req.voice, token);
+      connection = isInitial
+        ? await this.ensureConnection(req.voice, token)
+        : this.requireConnection();
     } catch (err) {
       if (opened.kind === "pipe") opened.abort();
       if (token === this.playToken) this.activeAbort = null;
@@ -188,11 +235,26 @@ export class RadioSession {
 
     this.ffmpegProc = proc;
     this.noticeChannelId = req.textChannelId;
-    this.notifier.setRadio(req.name);
+    if (isInitial) {
+      this.idleTimer.cancel();
+      this.notifier.setRadio(req.name);
+    }
+
+    const handleStreamDrop = (reason: string) => {
+      if (token !== this.playToken || this.ffmpegProc !== proc) return;
+      this.deps.logger.warn(`Stream interrompido (${req.name}): ${reason}`);
+      this.scheduleReconnect(req, token);
+    };
 
     proc.once("error", (err) => {
-      if (this.ffmpegProc !== proc) return;
-      this.deps.logger.error(`Erro no ffmpeg (${req.name}): ${err.message}`);
+      handleStreamDrop(`erro no ffmpeg: ${err.message}`);
+    });
+    proc.once("exit", (code) => {
+      if (code === null || code !== 0) {
+        handleStreamDrop(`ffmpeg encerrou com código ${code}`);
+      } else {
+        handleStreamDrop("ffmpeg encerrou inesperadamente");
+      }
     });
 
     if (proc.stderr) {
@@ -203,9 +265,15 @@ export class RadioSession {
     }
 
     if (opened.kind === "pipe" && proc.stdin) {
-      opened.audioStream.on("error", () => {
+      opened.audioStream.on("error", (err) => {
         if (!controller.signal.aborted && this.ffmpegProc === proc) {
           proc.stdin?.destroy();
+          handleStreamDrop(`erro no stream: ${err.message}`);
+        }
+      });
+      opened.audioStream.on("end", () => {
+        if (!controller.signal.aborted && this.ffmpegProc === proc) {
+          handleStreamDrop("stream encerrado pelo servidor");
         }
       });
       proc.stdin.on("error", () => {
@@ -221,8 +289,60 @@ export class RadioSession {
 
     const resource = this.deps.createResource(proc.stdout);
     player.play(resource);
+    this.scheduleStabilizeReset(token);
     this.deps.logger.info(`Tocando "${req.name}" no canal ${req.voice.channelId}`);
     return true;
+  }
+
+  private scheduleStabilizeReset(token: number): void {
+    this.clearStabilizeTimer();
+    this.stabilizeTimer = setTimeout(() => {
+      this.stabilizeTimer = null;
+      if (token === this.playToken && this.ffmpegProc) {
+        this.reconnect.reset();
+      }
+    }, this.deps.stabilizeAfterMs);
+  }
+
+  private clearStabilizeTimer(): void {
+    if (this.stabilizeTimer !== null) {
+      clearTimeout(this.stabilizeTimer);
+      this.stabilizeTimer = null;
+    }
+  }
+
+  private scheduleReconnect(req: PlayRequest, token: number): void {
+    this.clearStabilizeTimer();
+    this.stopAudioProcess();
+
+    const scheduled = this.reconnect.schedule(() => {
+      if (token !== this.playToken || !this.connection) return;
+      this.deps.logger.info(
+        `Tentativa de reconexão ${this.reconnect.attemptsMade} para "${req.name}"...`,
+      );
+      this.startPipeline(req, token, false).catch((err: unknown) => {
+        if (token !== this.playToken) return;
+        const msg = err instanceof Error ? err.message : String(err);
+        this.deps.logger.warn(`Falha ao reconectar "${req.name}": ${msg}`);
+        this.scheduleReconnect(req, token);
+      });
+    });
+
+    if (!scheduled) {
+      const channelId = this.noticeChannelId;
+      this.deps.logger.error(`Reconexão esgotada para "${req.name}". Encerrando sessão.`);
+      this.stop();
+      if (channelId) {
+        this.deps.onNotice?.(channelId, `**${req.name}** caiu.`);
+      }
+    }
+  }
+
+  private requireConnection(): VoiceConnection {
+    if (!this.connection) {
+      throw new Error("Conexão de voz não está mais ativa.");
+    }
+    return this.connection;
   }
 
   private async ensureConnection(target: VoiceTarget, token: number): Promise<VoiceConnection> {
@@ -309,6 +429,9 @@ export class RadioSession {
 
   stop(): void {
     this.playToken += 1;
+    this.clearStabilizeTimer();
+    this.idleTimer.cancel();
+    this.reconnect.cancel();
     this.stopAudioProcess();
     if (this.player) {
       this.player.stop(true);
