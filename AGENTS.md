@@ -17,4 +17,4 @@ Bot Discord de rádio ao vivo (Icecast/Shoutcast/HLS) para um servidor: entra no
 - Deploy na VPS, alterar permissões/token do bot no Discord, merge ou push em `main`.
 
 ## Git
-- Repo público (sem segredos ou infra da VPS). Branch `pi/<tipo>/<resumo>`; 1 commit por fase; PR sem merge.
+- Repo público (sem segredos ou infra da VPS). Branch derivada da `main` com o prefixo do harness ativo; PR sem merge.
