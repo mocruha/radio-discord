@@ -101,22 +101,14 @@ Aplicada tanto em `/play url:` quanto em `/radio add url:` (e revalidada a cada 
 - `DISCORD_TOKEN` inválido → encerra o processo com erro claro.
 - `ffmpeg` ausente no ambiente → falha logo na inicialização com erro explícito.
 
-## 8. Deploy (Podman rootless na VPS)
+## 8. Deploy (nativo via `vps-infra`)
 
-- **`Containerfile` multi-stage:** build com `node:24-trixie-slim` (fallback `node:24-bookworm-slim`); runtime na mesma base + `ffmpeg` via `apt`, usuário não-root, contendo apenas `dist/` e dependências de produção.
-- **Quadlet:** `~/.config/containers/systemd/radio-bot.container`:
-  - `Image=localhost/radio-bot:latest`
-  - `Volume=radio-bot-data:/data`
-  - `EnvironmentFile=%h/.config/radio-bot/radio-bot.env` (permissão `0600`, um arquivo de segredo por consumidor)
-  - Rede padrão (`pasta`), **sem porta publicada**
-  - `ReadOnly=true` + tmpfs em `/tmp`
-  - `DropCapability=ALL` e `NoNewPrivileges=true`
-  - `PodmanArgs=--memory=256m`
-  - `[Service] Restart=always`
+- **Empacotamento no CI (`.github/workflows/ci.yml`):** em todo PR roda `npm ci`, `npm run check` e `npm run build`. No push em `main`, executa `npm prune --omit=dev` e publica uma GitHub Release com `radio-discord-linux-amd64.tar.gz` (`dist/`, `node_modules/`, `package.json`, `seed-radios.json`) e `checksums.sha256`.
+- **Execução no servidor:** serviço systemd endurecido (`Type=simple`, usuário dedicado sem privilégios, `NoNewPrivileges=true`, `ProtectSystem=strict`, `ProtectHome=true`, `PrivateTmp=true`, `PrivateDevices=true`, `MemoryMax=256M`, `Restart=on-failure`), usando Node.js 24 LTS e `ffmpeg` do sistema, **sem porta HTTP exposta**.
+- **Persistência e backup:** SQLite aberto com `PRAGMA journal_mode = WAL` e `busy_timeout = 5000` para suportar backup a quente read-only (`VACUUM INTO`). O carregamento de `seed-radios.json` é resolvido relativo a `import.meta.url`, independente de `WorkingDirectory`.
+- **Fluxo de deploy:** pull-deploy determinístico valida o SHA256 da release, extrai com proteção contra path traversal, ajusta permissões de leitura/execução para o grupo do serviço, faz backup pré-deploy do SQLite, troca o symlink atômico da versão ativa e reinicia a unit com rollback automático em caso de falha.
 - **Rede de saída direta:** o bot não usa proxy de saída; precisa de UDP para a voz do Discord e de acesso a hosts de rádio arbitrários.
-- **Fluxo de deploy (`scripts/deploy.sh`):** disparado do PC, sem credencial GitHub na VPS, numa única sessão SSH; o host vem da variável `DEPLOY_HOST` (nunca fixo no repo): `git archive HEAD | ssh "$DEPLOY_HOST" '...tar x... && podman build ... && systemctl --user restart radio-bot'`.
-- **Opcional (pós-MVP):** integrar o `radio-bot` ao monitoramento já existente na VPS.
-- **Pré-requisitos do dono:** criar a aplicação/bot no Discord Developer Portal, convidar o bot para o servidor e criar o cargo DJ. Valores necessários no `.env`: `DISCORD_TOKEN`, `GUILD_ID`, `DJ_ROLE_ID`.
+- **Pré-requisitos do dono:** criar a aplicação/bot no Discord Developer Portal, convidar o bot para o servidor e criar o cargo DJ. Valores necessários no arquivo de ambiente do serviço: `DISCORD_TOKEN`, `GUILD_ID`, `DJ_ROLE_ID`.
 
 ## 9. Critérios de aceite
 
@@ -137,5 +129,5 @@ Aplicada tanto em `/play url:` quanto em `/radio add url:` (e revalidada a cada 
    - Troca de música atualiza status e publica aviso (respeitando o limite de 20 s).
    - `/play url:http://127.0.0.1` e `/radio add` com IP local são recusados.
    - Usuário sem cargo DJ é recusado em comandos restritos.
-4. Na VPS: `podman stats` mostra < 200 MB de RAM e CPU média < 10% durante reprodução; o serviço sobe novamente após `systemctl --user restart radio-bot` e após reboot.
+4. Na VPS: serviço systemd mostra < 200 MB de RAM e CPU média < 10% durante reprodução; o serviço sobe novamente após `systemctl restart` e após reboot.
 5. Uma hora contínua tocando sem queda nem vazamento de memória (RSS estável).
