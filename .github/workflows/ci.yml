@@ -1,0 +1,57 @@
+name: CI & Release
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "npm"
+      - run: npm ci
+      - run: npm run check
+      - run: npm run build
+
+  release:
+    needs: check
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "npm"
+      - run: npm ci
+      - run: npm run build
+      - run: npm prune --omit=dev
+      - name: Empacotar release e checksums
+        run: |
+          mkdir -p release-stage release-out
+          cp -a dist node_modules package.json seed-radios.json release-stage/
+          tar -C release-stage -czf release-out/radio-discord-linux-amd64.tar.gz .
+          (cd release-out && sha256sum radio-discord-linux-amd64.tar.gz > checksums.sha256)
+      - name: Publicar GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}-${{ github.sha }}
+          name: radio-discord (${{ github.sha }})
+          files: |
+            release-out/radio-discord-linux-amd64.tar.gz
+            release-out/checksums.sha256

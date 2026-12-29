@@ -48,6 +48,9 @@ export class RadioRepository {
       mkdirSync(dirname(dbPath), { recursive: true });
     }
     this.db = new DatabaseSync(dbPath);
+    if (dbPath !== ":memory:") {
+      this.db.exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;");
+    }
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS radios (
         id         INTEGER PRIMARY KEY AUTOINCREMENT,

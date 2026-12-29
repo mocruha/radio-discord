@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DuplicateRadioError, RadioRepository } from "../src/db/radios.js";
 
@@ -51,5 +52,15 @@ describe("RadioRepository", () => {
     expect(repo.searchByPrefix("", 50)).toHaveLength(25);
     expect(repo.searchByPrefix("rock")).toHaveLength(1);
     expect(repo.searchByPrefix("rádio 0")).toHaveLength(9);
+  });
+
+  it("abre banco em disco com journal_mode=wal", () => {
+    const check = new DatabaseSync(join(dir, "radio.db"), { readOnly: true });
+    try {
+      const row = check.prepare("PRAGMA journal_mode;").get() as { journal_mode: string };
+      expect(row.journal_mode.toLowerCase()).toBe("wal");
+    } finally {
+      check.close();
+    }
   });
 });

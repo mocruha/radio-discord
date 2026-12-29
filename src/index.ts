@@ -1,5 +1,4 @@
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { ActivityType, Client, Events, GatewayIntentBits } from "discord.js";
 import { assertFfmpegAvailable, createLogger, loadConfig } from "./config.js";
 import { RadioRepository, type SeedRadioEntry } from "./db/radios.js";
@@ -8,7 +7,7 @@ import { registerGuildCommands } from "./discord/register.js";
 import { RadioSession } from "./player/session.js";
 
 function loadSeedRadios(): SeedRadioEntry[] {
-  const seedPath = resolve(process.cwd(), "seed-radios.json");
+  const seedPath = new URL("../seed-radios.json", import.meta.url);
   const raw = readFileSync(seedPath, "utf8");
   return JSON.parse(raw) as SeedRadioEntry[];
 }
